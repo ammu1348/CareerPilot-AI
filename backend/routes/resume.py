@@ -17,6 +17,7 @@ from services.role_skills import (
 router = APIRouter()
 
 UPLOAD_FOLDER = "uploads"
+MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB, same limit as the frontend
 
 class SkillGapRequest(BaseModel):
     skills: List[str]
@@ -44,8 +45,14 @@ async def upload_resume(file: UploadFile = File(...)):
             "message": "Unsupported file format. Please upload a valid PDF document (.pdf)."
         }
 
+    # Sanitize the filename: strip any directory components so a
+    # crafted filename cannot escape the uploads folder.
+    safe_filename = os.path.basename(file.filename or "").replace("/", "").replace("\\", "")
+    if not safe_filename:
+        safe_filename = "resume.pdf"
+
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-    file_path = os.path.join(UPLOAD_FOLDER, file.filename)
+    file_path = os.path.join(UPLOAD_FOLDER, safe_filename)
 
     try:
         content = await file.read()
@@ -53,6 +60,12 @@ async def upload_resume(file: UploadFile = File(...)):
             return {
                 "status": "error",
                 "message": "The uploaded file is empty. Please select a valid PDF resume."
+            }
+
+        if len(content) > MAX_FILE_SIZE:
+            return {
+                "status": "error",
+                "message": "File is too large. Please upload a PDF under 5 MB."
             }
 
         with open(file_path, "wb") as buffer:
@@ -85,8 +98,9 @@ async def upload_resume(file: UploadFile = File(...)):
 
     return {
         "status": "success",
-        "filename": file.filename,
+        "filename": safe_filename,
         "score": analysis["score"],
+        "score_breakdown": analysis.get("score_breakdown"),
         "skills": analysis["skills"],
         "feedback": feedback,
         "recommended_jobs": jobs,

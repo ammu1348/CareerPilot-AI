@@ -7,7 +7,11 @@ SKILL_PATTERNS = [
     (r"\bpython\b", "Python"),
     (r"\bjava\b", "Java"),
     (r"\bc\+\+\b", "C++"),
-    (r"\bc\b", "C"),
+    # Plain "C" is NOT matched on its own: r"\bc\b" fired on any lone
+    # letter c in the text (a false positive). Only count C when it is
+    # written as "C programming" or "C language".
+    (r"\bc\s+programming\b", "C"),
+    (r"\bc\s+language\b", "C"),
     (r"\bsql\b", "SQL"),
     (r"\bmysql\b", "SQL"),
     (r"\bpostgresql\b", "SQL"),
@@ -24,9 +28,10 @@ SKILL_PATTERNS = [
     (r"\bdjango\b", "Django"),
     (r"\bspring(?:\s*boot)?\b", "Spring Boot"),
     (r"\bmachine\s+learning\b", "Machine Learning"),
-    (r"\bml\b", "Machine Learning"),
+    # Bare "ml" / "dl" abbreviations removed: they matched unrelated
+    # uses of those letters. Full "machine learning" / "deep learning"
+    # (and TensorFlow / PyTorch below) still count.
     (r"\bdeep\s+learning\b", "Deep Learning"),
-    (r"\bdl\b", "Deep Learning"),
     (r"\bnlp\b", "NLP"),
     (r"\bdata\s+analytics\b", "Data Analytics"),
     (r"\bdata\s+analysis\b", "Data Analytics"),

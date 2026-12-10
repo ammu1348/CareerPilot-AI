@@ -35,8 +35,17 @@ function App() {
 
   const skillGapSectionRef = useRef(null);
 
-  // Dynamic API Base URL supporting local development and environment variables
-  const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+  // API base URL: an explicit VITE_API_URL wins. Otherwise use the
+  // deployed backend when the page is served from a real host, and
+  // localhost only for local development. The live site must never
+  // try localhost first.
+  const API_BASE_URL =
+    import.meta.env.VITE_API_URL ||
+    (typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1")
+      ? "http://localhost:8000"
+      : "https://careerpilot-ai-5-gtc9.onrender.com");
 
   // Calculate current deterministic skill gap based on extracted skills and selected target role
   const currentGap = result?.skills
@@ -59,6 +68,12 @@ function App() {
       return;
     }
 
+    if (selected.size > 5 * 1024 * 1024) {
+      setError("This file is larger than 5 MB. Please upload a PDF under 5 MB.");
+      setFile(null);
+      return;
+    }
+
     setError("");
     setFile(selected);
   };
@@ -77,27 +92,10 @@ function App() {
     formData.append("file", file);
 
     try {
-      let response;
-      try {
-        response = await fetch(`${API_BASE_URL}/upload`, {
-          method: "POST",
-          body: formData,
-        });
-      } catch (networkErr) {
-        // If local API fails and it wasn't explicitly overridden, try the deployed endpoint as fallback
-        if (API_BASE_URL.includes("localhost") || API_BASE_URL.includes("127.0.0.1")) {
-          try {
-           response = await fetch("https://careerpilot-ai-5-gtc9.onrender.com/upload", {
-              method: "POST",
-              body: formData,
-            });
-          } catch {
-            throw networkErr;
-          }
-        } else {
-          throw networkErr;
-        }
-      }
+      const response = await fetch(`${API_BASE_URL}/upload`, {
+        method: "POST",
+        body: formData,
+      });
 
       if (!response.ok) {
         throw new Error(`Server returned HTTP ${response.status}`);
@@ -125,7 +123,7 @@ function App() {
       }
     } catch (err) {
       console.error("Upload error:", err);
-      setError("❌ Unable to connect to the backend server. Please make sure the backend service is running.");
+      setError("❌ Unable to connect to the backend server. The free backend can take up to a minute to wake up on first use — please wait a moment and try again.");
     } finally {
       setLoading(false);
     }
@@ -346,11 +344,28 @@ function App() {
           <button
             onClick={handleUpload}
             disabled={loading}
-            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-medium px-6 py-2.5 rounded-lg flex items-center justify-center transition cursor-pointer shadow-md"
+            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-medium px-6 py-2.5 rounded-lg flex items-center justify-center transition cursor-pointer shadow-md whitespace-nowrap shrink-0"
           >
             <FaFileUpload className="mr-2" />
             {loading ? "Analyzing Resume..." : "Upload & Analyze"}
           </button>
+        </div>
+
+        {/* Upload instructions */}
+        <p className="text-sm text-gray-500 mt-3 text-center">
+          PDF only, max 5 MB. First analysis can take up to a minute while the free backend wakes up.
+        </p>
+
+        {/* What you get */}
+        <div className="flex flex-wrap justify-center gap-2 mt-4">
+          {["Resume Score", "Extracted Skills", "Skill Gap", "AI Insights"].map((item) => (
+            <span
+              key={item}
+              className="text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-full"
+            >
+              {item}
+            </span>
+          ))}
         </div>
 
         {/* Error Alert */}
@@ -378,6 +393,13 @@ function App() {
                 <div className="mt-2 text-xs font-semibold text-green-800 bg-green-200/60 px-3 py-1 rounded-full inline-block">
                   Detected {result.skills.length} Technical Skills
                 </div>
+                {result.score_breakdown && (
+                  <p className="text-xs text-green-800 mt-2">
+                    How the score is made up: Skills {result.score_breakdown.skills}/40
+                    {" · "}Sections {result.score_breakdown.sections}/40
+                    {" · "}Detail {result.score_breakdown.detail}/20
+                  </p>
+                )}
               </div>
 
               <div className="w-28 h-28 shrink-0">
