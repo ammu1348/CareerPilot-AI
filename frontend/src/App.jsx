@@ -353,7 +353,7 @@ function App() {
 
         {/* Upload instructions */}
         <p className="text-sm text-gray-500 mt-3 text-center">
-          PDF only, max 5 MB. First analysis can take up to a minute while the free backend wakes up.
+          Resume PDF only, max 5 MB. Other PDFs are rejected as invalid. First analysis can take up to a minute while the free backend wakes up.
         </p>
 
         {/* What you get */}

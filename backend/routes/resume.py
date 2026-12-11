@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 from services.pdf_parser import extract_text
-from services.analyzer import analyze_resume
+from services.analyzer import analyze_resume, looks_like_resume, is_cover_letter
 from services.feedback import generate_feedback
 from services.job_recommender import recommend_jobs
 from services.gemini_service import analyze_with_gemini
@@ -86,6 +86,20 @@ async def upload_resume(file: UploadFile = File(...)):
 
     # 3. Analyze resume skills and score
     analysis = analyze_resume(resume_text)
+
+    # 3b. Reject PDFs that are not resumes (essays, books, assignments,
+    # random documents, cover letters) instead of giving them a fake score.
+    if is_cover_letter(resume_text):
+        return {
+            "status": "error",
+            "message": "This looks like a cover letter, not a resume. Please upload your resume PDF."
+        }
+    if not looks_like_resume(resume_text, analysis["skills"]):
+        return {
+            "status": "error",
+            "message": "This PDF does not look like a resume. Please upload a valid resume PDF with your education, experience, skills or projects."
+        }
+
     feedback = generate_feedback(analysis["score"])
     jobs = recommend_jobs(analysis["skills"])
 
