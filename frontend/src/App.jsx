@@ -26,12 +26,82 @@ import {
   calculateSkillGap,
 } from "./data/jobRoles";
 
+// Tiny safe markdown renderer for AI insights: headings, bold and
+// bullet/numbered lists. Builds React elements only — the AI text is
+// never injected as HTML, so it cannot break or inject markup.
+function renderInline(text, keyPrefix) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={`${keyPrefix}-${i}`}>{part.slice(2, -2)}</strong>;
+    }
+    return <span key={`${keyPrefix}-${i}`}>{part.replace(/\*/g, "")}</span>;
+  });
+}
+
+function MiniMarkdown({ text }) {
+  const lines = String(text || "").split("\n");
+  const blocks = [];
+  let listItems = null;
+
+  const flushList = () => {
+    if (listItems && listItems.length > 0) {
+      blocks.push(
+        <ul key={`list-${blocks.length}`} className="list-disc pl-5 space-y-1 my-2">
+          {listItems}
+        </ul>
+      );
+    }
+    listItems = null;
+  };
+
+  lines.forEach((rawLine, index) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      return;
+    }
+
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    if (heading) {
+      flushList();
+      blocks.push(
+        <h3 key={index} className="font-bold text-slate-800 mt-4 mb-1.5 first:mt-0">
+          {renderInline(heading[2], `h-${index}`)}
+        </h3>
+      );
+      return;
+    }
+
+    const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (bullet) {
+      if (!listItems) listItems = [];
+      listItems.push(<li key={index}>{renderInline(bullet[1], `li-${index}`)}</li>);
+      return;
+    }
+
+    flushList();
+    blocks.push(
+      <p key={index} className="my-1.5">
+        {renderInline(line, `p-${index}`)}
+      </p>
+    );
+  });
+  flushList();
+
+  return <div>{blocks}</div>;
+}
+
 function App() {
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selectedRole, setSelectedRole] = useState("Data Analyst");
+  const [jdText, setJdText] = useState("");
+  const [jdResult, setJdResult] = useState(null);
+  const [jdLoading, setJdLoading] = useState(false);
+  const [jdError, setJdError] = useState("");
 
   const skillGapSectionRef = useRef(null);
 
@@ -87,6 +157,8 @@ function App() {
     setLoading(true);
     setError("");
     setResult(null);
+    setJdResult(null);
+    setJdError("");
 
     const formData = new FormData();
     formData.append("file", file);
@@ -134,6 +206,50 @@ function App() {
     setSelectedRole(role);
     if (skillGapSectionRef.current) {
       skillGapSectionRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
+  // Job Description match: compare extracted resume skills with one
+  // pasted job description on the backend.
+  const handleJdMatch = async () => {
+    if (!result?.skills) {
+      setJdError("Upload and analyze your resume first, then paste a job description.");
+      return;
+    }
+    if (jdText.trim().length < 50) {
+      setJdError("This job description is too short. Paste the full job description, including the required skills section.");
+      return;
+    }
+
+    setJdLoading(true);
+    setJdError("");
+    setJdResult(null);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/jd-match`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          skills: result.skills,
+          job_description: jdText,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Server returned HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      if (data.status === "error") {
+        setJdError(data.message || "Could not match this job description. Please try again.");
+        return;
+      }
+      setJdResult(data);
+    } catch (err) {
+      console.error("JD match error:", err);
+      setJdError("❌ Unable to connect to the backend server. The free backend can take up to a minute to wake up on first use — please wait a moment and try again.");
+    } finally {
+      setJdLoading(false);
     }
   };
 
@@ -358,7 +474,7 @@ function App() {
 
         {/* What you get */}
         <div className="flex flex-wrap justify-center gap-2 mt-4">
-          {["Resume Score", "Extracted Skills", "Skill Gap", "AI Insights"].map((item) => (
+          {["Resume Score", "Extracted Skills", "Skill Gap", "JD Match", "AI Insights"].map((item) => (
             <span
               key={item}
               className="text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-full"
@@ -376,6 +492,25 @@ function App() {
               <p className="font-semibold">Notice</p>
               <p className="text-sm mt-0.5">{error}</p>
             </div>
+          </div>
+        )}
+
+        {!result && !loading && (
+          <div className="mt-6 bg-teal-50 border border-teal-200 rounded-xl p-5">
+            <h2 className="text-xl font-bold flex items-center text-teal-900">
+              <FaBriefcase className="mr-2 text-teal-600" />
+              Job Description Match
+            </h2>
+            <p className="text-sm text-teal-800 mt-1">
+              Upload and analyze your resume first — then you can paste any job
+              description here to see your match score, matched skills and missing skills.
+            </p>
+            <textarea
+              disabled
+              rows={3}
+              placeholder="Paste a job description after analyzing your resume…"
+              className="mt-3 w-full border border-teal-200 rounded-lg p-3 text-sm text-slate-400 bg-white/60 cursor-not-allowed"
+            />
           </div>
         )}
 
@@ -613,6 +748,122 @@ function App() {
               </div>
             </div>
 
+            {/* 4b. Job Description Match */}
+            <div className="mt-6 bg-teal-50 border-2 border-teal-200 rounded-xl p-6 shadow-sm">
+              <h2 className="text-xl font-bold flex items-center text-teal-900">
+                <FaBriefcase className="mr-2 text-teal-600" />
+                Job Description Match
+              </h2>
+              <p className="text-sm text-teal-800 mt-1">
+                Paste a job description and see how well your resume matches that
+                exact job — matched skills, missing skills and a match score.
+              </p>
+
+              <textarea
+                value={jdText}
+                onChange={(e) => setJdText(e.target.value)}
+                rows={6}
+                placeholder="Paste the full job description here, including the required skills section…"
+                className="mt-3 w-full border border-teal-300 rounded-lg p-3 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+
+              <button
+                onClick={handleJdMatch}
+                disabled={jdLoading}
+                className="mt-3 bg-teal-600 hover:bg-teal-700 disabled:bg-gray-400 text-white font-medium px-6 py-2.5 rounded-lg flex items-center justify-center transition cursor-pointer shadow-md"
+              >
+                <FaBullseye className="mr-2" />
+                {jdLoading ? "Checking Match..." : "Check Match"}
+              </button>
+
+              {jdError && (
+                <div className="mt-4 bg-red-50 border border-red-300 text-red-700 p-4 rounded-xl flex items-start gap-3 shadow-sm">
+                  <FaTimesCircle className="text-red-500 text-lg mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold">Notice</p>
+                    <p className="text-sm mt-0.5">{jdError}</p>
+                  </div>
+                </div>
+              )}
+
+              {jdResult && (
+                <div className="mt-5">
+                  <div className="flex flex-col sm:flex-row items-center gap-4 bg-white p-4 rounded-xl border border-teal-100 shadow-xs">
+                    <div className="w-24 h-24 shrink-0">
+                      <CircularProgressbar
+                        value={jdResult.match_percentage}
+                        text={`${jdResult.match_percentage}%`}
+                        styles={buildStyles({
+                          textColor: getProgressColors(jdResult.match_percentage).textColor,
+                          pathColor: getProgressColors(jdResult.match_percentage).pathColor,
+                          trailColor: getProgressColors(jdResult.match_percentage).trailColor,
+                          textSize: "24px",
+                        })}
+                      />
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500 uppercase">
+                        JD Match
+                      </div>
+                      <p className="text-slate-800 font-medium mt-1">{jdResult.verdict}</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {jdResult.matched_skills.length} of {jdResult.required_skills.length} recognised
+                        required skills matched. Skills outside CareerPilot's skill list are not counted.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                    <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-4">
+                      <h3 className="font-bold text-emerald-900 flex items-center text-base">
+                        <FaCheckCircle className="text-emerald-600 mr-2" />
+                        Matched Skills ({jdResult.matched_skills.length})
+                      </h3>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {jdResult.matched_skills.length > 0 ? (
+                          jdResult.matched_skills.map((skill, idx) => (
+                            <span
+                              key={idx}
+                              className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-sm font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs"
+                            >
+                              <span className="text-emerald-600 font-bold">✓</span> {skill}
+                            </span>
+                          ))
+                        ) : (
+                          <p className="text-sm text-emerald-800 italic">
+                            None of this job's recognised skills are on your resume yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-4">
+                      <h3 className="font-bold text-rose-900 flex items-center text-base">
+                        <FaTimesCircle className="text-rose-600 mr-2" />
+                        Missing Skills ({jdResult.missing_skills.length})
+                      </h3>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {jdResult.missing_skills.length > 0 ? (
+                          jdResult.missing_skills.map((skill, idx) => (
+                            <span
+                              key={idx}
+                              className="bg-rose-100 text-rose-800 border border-rose-300 text-sm font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs"
+                            >
+                              <span className="text-rose-600 font-bold">✕</span> {skill}
+                            </span>
+                          ))
+                        ) : (
+                          <p className="text-sm text-emerald-800 font-medium">
+                            ✓ Every recognised skill in this JD is on your resume!
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* 5. Recommended Learning / Improvement Areas */}
             <div className="mt-6 bg-amber-50 border border-amber-200 rounded-xl p-5">
               <h2 className="text-xl font-bold flex items-center text-amber-900">
@@ -700,8 +951,12 @@ function App() {
                 AI Career Insights
               </h2>
 
-              <div className="mt-3 text-slate-700 text-sm whitespace-pre-line leading-relaxed bg-white/70 p-4 rounded-lg border border-cyan-100">
-                {result.ai_analysis || "AI Analysis unavailable. Deterministic skill gap analysis is active."}
+              <div className="mt-3 text-slate-700 text-sm leading-relaxed bg-white/70 p-4 rounded-lg border border-cyan-100">
+                {result.ai_analysis ? (
+                  <MiniMarkdown text={result.ai_analysis} />
+                ) : (
+                  "AI Analysis unavailable. Deterministic skill gap analysis is active."
+                )}
               </div>
             </div>
 

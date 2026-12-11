@@ -13,6 +13,7 @@ from services.role_skills import (
     calculate_skill_gap,
     normalize_skill_list,
 )
+from services.jd_match import match_job_description
 
 router = APIRouter()
 
@@ -22,6 +23,11 @@ MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB, same limit as the frontend
 class SkillGapRequest(BaseModel):
     skills: List[str]
     target_role: str
+
+class JdMatchRequest(BaseModel):
+    skills: List[str]
+    job_description: str
+    resume_text: Optional[str] = None
 
 @router.get("/roles")
 def get_job_roles():
@@ -35,6 +41,15 @@ def get_job_roles():
 def analyze_gap(request: SkillGapRequest):
     """Calculate deterministic skill gap for a target job role."""
     return calculate_skill_gap(request.skills, request.target_role)
+
+@router.post("/jd-match")
+def analyze_jd_match(request: JdMatchRequest):
+    """Match extracted resume skills against one pasted job description."""
+    return match_job_description(
+        request.skills,
+        request.job_description,
+        resume_text=request.resume_text,
+    )
 
 @router.post("/upload")
 async def upload_resume(file: UploadFile = File(...)):
